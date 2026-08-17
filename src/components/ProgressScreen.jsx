@@ -1,9 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import ExerciseProgressChart from './ExerciseProgressChart.jsx';
 import SessionDetailModal from './SessionDetailModal.jsx';
 import QuarterlyReflectionModal from './QuarterlyReflectionModal.jsx';
-import { storage } from '../lib/storage.js';
-import { getProgressTake, getQuarterlyReflection } from '../lib/coach.js';
+import { getQuarterlyReflection } from '../lib/coach.js';
 import { sortSessionsByWeek, assistAnchor, assistedEffectiveValue } from '../lib/helpers.js';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 
@@ -11,20 +10,16 @@ const REFLECTION_INTERVAL_DAYS = 90;
 const REFLECTION_SNOOZE_DAYS = 7;
 const REFLECTION_MIN_HISTORY_DAYS = 30; // don't prompt a brand-new user with barely any data
 
-function fingerprintFor(sessions) {
-  return `${sessions.length}:${sessions[0]?.id || ''}`;
-}
-
 function daysSince(iso) {
   if (!iso) return Infinity;
   return (Date.now() - new Date(iso).getTime()) / 86400000;
 }
 
 // Total volume per exercise, first vs. last logged value within the period —
-// used as an approximate PR/trend indicator for the reflection, not a single
-// session's snapshot like Coach's Take. Assisted exercises use effective load
-// (see assistedEffectiveValue) instead of raw volume, so increasing is always
-// "stronger" — same as every other exercise, no special-casing for the AI.
+// used as an approximate PR/trend indicator for the reflection. Assisted
+// exercises use effective load (see assistedEffectiveValue) instead of raw
+// volume, so increasing is always "stronger" — same as every other exercise,
+// no special-casing for the AI.
 function buildReflectionSummary(sessions, exerciseLogTypes, exerciseReverseProgress, periodStart, bodyweight) {
   const inPeriod = sessions.filter(s => new Date(s.date) >= periodStart);
   const weekKeys = new Set(inPeriod.map(s => s.weekKey));
@@ -72,14 +67,12 @@ function ProgressScreen({ sessions, program, onDeleteSession, memory, reflection
   const longPressTimer = useRef(null);
   const longPressFiredRef = useRef(false);
   const touchMovedRef = useRef(false);
-  const [take, setTake] = useState(null); // { text, fingerprint }
-  const [takeStatus, setTakeStatus] = useState('idle'); // idle | loading | error
-  const [takeCollapsed, setTakeCollapsed] = useState(() => storage.getTakeCollapsed());
   const [reflectionModalOpen, setReflectionModalOpen] = useState(false);
   const [reflectionStatus, setReflectionStatus] = useState('idle'); // idle | loading | error
 
   // Exercise name -> logType/reverseProgress, from the current program.
-  // Exercises no longer in the program (renamed/removed) fall back below.
+  // Exercises no longer in the program (renamed away via a swap — same
+  // underlying id, new name; see handleEditExSwap) have no entry here.
   const { exerciseLogTypes, exerciseReverseProgress } = useMemo(() => {
     const logTypes = {};
     const reverse = {};
@@ -89,8 +82,40 @@ function ProgressScreen({ sessions, program, onDeleteSession, memory, reflection
         reverse[ex.name] = !!ex.reverseProgress;
       });
     });
+
+    // Fall back for names the current program no longer has. Can't borrow
+    // the *current* exercise sharing that id, since a swap can legitimately
+    // flip weight<->duration (e.g. Plank -> Pallof Press Hold both stayed
+    // duration, but Dead Bug -> Hollow Body Hold went weight -> duration).
+    // Prefer whatever the session itself recorded (saveSession stamps this
+    // going forward — see App.jsx), which is exact. For older sessions saved
+    // before that existed, infer from how it was actually logged: a duration
+    // set's reps is never incremented (see SetRow), so a name whose logged
+    // rows are mostly reps === 0 was a duration hold. Majority rather than
+    // "every row" because a handful of this lifter's earliest sessions have
+    // a stray reps:1 predating the duration UI, not real rep tracking.
+    const unresolvedRows = {}; // name -> logged rows across all its sessions
+    sessions.forEach(sess => {
+      (sess.exercises || []).forEach(exRef => {
+        if (exRef.name in logTypes) return;
+        if (exRef.logType) {
+          logTypes[exRef.name] = exRef.logType === 'duration' ? 'duration' : 'weight';
+          reverse[exRef.name] = !!exRef.reverseProgress;
+          return;
+        }
+        const rows = (sess.sets?.[exRef.id] || []).filter(r => r.weight !== '' || r.reps > 0);
+        if (!rows.length) return;
+        (unresolvedRows[exRef.name] || (unresolvedRows[exRef.name] = [])).push(...rows);
+      });
+    });
+    Object.entries(unresolvedRows).forEach(([name, rows]) => {
+      if (name in logTypes) return; // already resolved via a recorded logType above
+      const zeroRepRows = rows.filter(r => !r.reps).length;
+      logTypes[name] = zeroRepRows > rows.length / 2 ? 'duration' : 'weight';
+    });
+
     return { exerciseLogTypes: logTypes, exerciseReverseProgress: reverse };
-  }, [program]);
+  }, [program, sessions]);
 
   const sortedByWeek = useMemo(() => sortSessionsByWeek(sessions), [sessions]);
 
@@ -133,64 +158,6 @@ function ProgressScreen({ sessions, program, onDeleteSession, memory, reflection
   function handleSnoozeReflection(e) {
     e.stopPropagation();
     onReflectionUpdate({ ...(reflection || {}), lastSnoozedAt: new Date().toISOString() });
-  }
-
-  useEffect(() => {
-    setTake(storage.getCoachTake());
-  }, []);
-
-  function toggleTakeCollapsed() {
-    setTakeCollapsed(prev => {
-      const next = !prev;
-      storage.setTakeCollapsed(next);
-      return next;
-    });
-  }
-
-  const currentFingerprint = fingerprintFor(sessions);
-  const takeStale = take && take.fingerprint !== currentFingerprint;
-
-  async function handleGetTake() {
-    setTakeStatus('loading');
-    try {
-      const volMap = {};
-      sessions.forEach(sess => {
-        (sess.exercises || []).forEach(exRef => {
-          if (exerciseLogTypes[exRef.name] === 'duration') return;
-          const rows = sess.sets?.[exRef.id] || [];
-          const vol = rows.reduce((s, r) => s + (parseFloat(r.weight) || 0) * r.reps, 0);
-          if (!vol) return;
-          if (!volMap[exRef.name]) volMap[exRef.name] = {};
-          volMap[exRef.name][sess.weekKey] = (volMap[exRef.name][sess.weekKey] || 0) + vol;
-        });
-      });
-      // Only the weeks that actually have logged sessions — never assume a
-      // fixed 6-week window when the real history is shorter than that.
-      const weeks = [...new Set(sessions.map(s => s.weekKey))].sort().slice(-6);
-      const weekLabel = weeks.length === 1 ? '1 week' : `${weeks.length} weeks`;
-      let summary = `Sessions logged: ${sessions.length}`;
-      if (sessions.length) {
-        // Sorted by weekKey (a reliable YYYY-MM-DD string) rather than trusting
-        // the incoming array's order, which isn't guaranteed oldest/newest-first.
-        const oldestSession = sortedByWeek[0];
-        const newestSession = sortedByWeek[sortedByWeek.length - 1];
-        const daySpan = Math.max(1, Math.round((new Date(newestSession.date) - new Date(oldestSession.date)) / 86400000) + 1);
-        summary += ` (most recent: ${newestSession.date}, oldest shown: ${oldestSession.date} — actual span: ${daySpan} calendar day${daySpan === 1 ? '' : 's'} across ${weekLabel}. Do not assume a longer history than this.)`;
-      }
-      summary += `\nWeekly volume (lbs, weight x reps) by exercise, ${weekLabel} with logged data:\n`;
-      Object.entries(volMap).forEach(([name, weekVols]) => {
-        const reverseNote = exerciseReverseProgress[name] ? ' [ASSISTED — LESS weight = stronger, so DECREASING volume here is improvement, not decline]' : '';
-        summary += `${name}${reverseNote}: ` + weeks.map(w => `${w}=${Math.round(weekVols[w] || 0)}`).join(', ') + '\n';
-      });
-      const text = await getProgressTake(summary, memory);
-      const next = { text, fingerprint: currentFingerprint };
-      setTake(next);
-      storage.setCoachTake(next);
-      setTakeStatus('idle');
-    } catch (e) {
-      console.warn('getProgressTake failed:', e);
-      setTakeStatus('error');
-    }
   }
 
   function startLongPress(session) {
@@ -247,48 +214,6 @@ function ProgressScreen({ sessions, program, onDeleteSession, memory, reflection
           📄 Quarterly reflection available — tap to view
         </div>
       )}
-      <div className="progress-section">
-        <div
-          className="progress-section-title"
-          style={take ? { display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' } : undefined}
-          onClick={take ? toggleTakeCollapsed : undefined}
-        >
-          <span>Coach's Take</span>
-          {take && <span style={{ color: 'var(--muted)' }}>{takeCollapsed ? '▸' : '▾'}</span>}
-        </div>
-        {!(take && takeCollapsed && takeStatus === 'idle') && (
-        <div style={{ padding: '14px 16px' }}>
-          {takeStatus === 'loading' && (
-            <div className="typing"><div className="dot" /><div className="dot" /><div className="dot" /></div>
-          )}
-          {takeStatus === 'error' && (
-            <>
-              <div className="hist-empty" style={{ padding: 0, marginBottom: '10px' }}>
-                Connection error — please try again.
-              </div>
-              <button className="chat-apply-btn" onClick={handleGetTake}>Retry</button>
-            </>
-          )}
-          {takeStatus === 'idle' && take && (
-            <>
-              <div style={{ color: 'var(--text)', fontSize: 'var(--fs-base)', lineHeight: 'var(--lh-body)' }}>
-                {take.text}
-              </div>
-              {takeStale && (
-                <div className="modal-sub" style={{ marginTop: '8px' }}>Based on older data.</div>
-              )}
-              <button className="chat-apply-btn" style={{ marginTop: '10px' }} onClick={handleGetTake}>
-                🔄 Refresh
-              </button>
-            </>
-          )}
-          {takeStatus === 'idle' && !take && (
-            <button className="chat-apply-btn" onClick={handleGetTake}>Get Coach's Take</button>
-          )}
-        </div>
-        )}
-      </div>
-
       <ExerciseProgressChart
         sessions={sessions}
         exerciseLogTypes={exerciseLogTypes}

@@ -12,10 +12,9 @@ function SyncIndicator({ sync }) {
 const SUB_PAGE_TITLES = {
   edit: 'Edit Program',
   progress: 'Progress',
-  chat: 'AI Coach',
 };
 
-function TopBar({ sync, currentScreen, debugMode, onShowEdit, onShowProgress, onShowChat, onBack, onReportBug }) {
+function TopBar({ sync, currentScreen, debugMode, onShowEdit, onShowProgress, onBack, onReportBug }) {
   const today = new Date().toLocaleDateString('en-US', {
     weekday: 'long', month: 'short', day: 'numeric',
   });
@@ -84,13 +83,6 @@ function TopBar({ sync, currentScreen, debugMode, onShowEdit, onShowProgress, on
           title="Progress"
         >
           📊
-        </button>
-        <button
-          className={`icon-btn${currentScreen === 'chat' ? ' active' : ''}`}
-          onClick={onShowChat}
-          title="AI Coach"
-        >
-          💬
         </button>
         <button
           className="icon-btn"

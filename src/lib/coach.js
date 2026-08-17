@@ -1,29 +1,9 @@
-import { SYSTEM_PROMPT, SWAP_SYSTEM_PROMPT, PROGRESS_TAKE_SYSTEM_PROMPT, QUARTERLY_REFLECTION_SYSTEM_PROMPT, MEMORY_UPDATE_SYSTEM_PROMPT } from './constants.js';
+import { SWAP_SYSTEM_PROMPT, QUARTERLY_REFLECTION_SYSTEM_PROMPT } from './constants.js';
 
 function withMemory(basePrompt, memory) {
   return memory
     ? `${basePrompt}\n\nWhat you already know about her from past conversations:\n${memory}`
     : basePrompt;
-}
-
-export async function sendToCoach(messages, memory) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': import.meta.env.VITE_ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1000,
-      system: withMemory(SYSTEM_PROMPT, memory),
-      messages,
-    }),
-  });
-  const data = await res.json();
-  return (data.content || []).map(b => b.text || '').join('') || 'No response.';
 }
 
 export async function suggestExerciseSwap(exercise, day, allDays, excludeNames = []) {
@@ -96,30 +76,6 @@ Exercise to replace: ${exercise.name} — ${exercise.sets}x${exercise.reps} ${ex
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
-export async function getProgressTake(summary, memory) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': import.meta.env.VITE_ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      // Backstop above the prompt's own ~70-word limit, with headroom so a
-      // slightly-over response still finishes its sentence instead of
-      // getting cut off mid-word (400 previously left room to ramble for
-      // several paragraphs; too tight a cap truncates instead).
-      max_tokens: 300,
-      system: withMemory(PROGRESS_TAKE_SYSTEM_PROMPT, memory),
-      messages: [{ role: 'user', content: summary }],
-    }),
-  });
-  const data = await res.json();
-  return (data.content || []).map(b => b.text || '').join('').trim() || 'No response.';
-}
-
 export async function getQuarterlyReflection(summary, memory) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -138,27 +94,4 @@ export async function getQuarterlyReflection(summary, memory) {
   });
   const data = await res.json();
   return (data.content || []).map(b => b.text || '').join('').trim() || 'No response.';
-}
-
-// Extracts durable, notable facts from the latest chat exchange and merges
-// them into the existing running memory. Returns the updated notes text.
-export async function updateCoachMemory(currentNotes, userMsg, assistantReply) {
-  const userContent = `Current memory notes:\n${currentNotes || '(none yet)'}\n\nLatest exchange:\nHer: ${userMsg}\nCoach: ${assistantReply}`;
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': import.meta.env.VITE_ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 300,
-      system: MEMORY_UPDATE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: userContent }],
-    }),
-  });
-  const data = await res.json();
-  return (data.content || []).map(b => b.text || '').join('').trim();
 }

@@ -12,12 +12,18 @@ function computeData(sessions, exerciseName, logType, reverseProgress, anchor) {
       const exRef = (sess.exercises || []).find(e => e.name === exerciseName);
       if (!exRef) return acc;
       const rows = sess.sets?.[exRef.id] || [];
+      // A session counts as "logged" if a set actually has data, not if the
+      // computed volume happens to be nonzero — a bodyweight/no-added-load
+      // set (weight "0", reps > 0, e.g. Pallof Press, Dead Bug, Hollow Body
+      // Hold) legitimately produces 0 volume but is still real logged work
+      // and should still plot as a point.
+      const hasEntry = rows.some(r => r.weight !== '' || r.reps > 0);
+      if (!hasEntry) return acc;
       const value = logType === 'duration'
         ? rows.reduce((s, r) => s + (parseFloat(r.weight) || 0), 0)
         : reverseProgress
           ? assistedEffectiveValue(rows, anchor)
           : rows.reduce((s, r) => s + (parseFloat(r.weight) || 0) * r.reps, 0);
-      if (!value) return acc;
       acc.push({ label: sess.date, value });
       return acc;
     }, [])
@@ -218,7 +224,10 @@ export default function ExerciseProgressChart({ sessions, exerciseLogTypes, exer
     sessions.forEach(sess => {
       (sess.exercises || []).forEach(exRef => {
         const rows = sess.sets?.[exRef.id] || [];
-        const hasEntry = rows.some(r => (parseFloat(r.weight) || 0) > 0);
+        // Same "real logged data" definition as computeData — weight>0 alone
+        // wrongly excluded bodyweight/no-added-load exercises entirely, e.g. a
+        // swapped-in movement like Pallof Press never reaching the picker.
+        const hasEntry = rows.some(r => r.weight !== '' || r.reps > 0);
         if (!hasEntry) return;
         counts.set(exRef.name, (counts.get(exRef.name) || 0) + 1);
       });

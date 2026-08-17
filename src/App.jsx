@@ -8,7 +8,6 @@ import { useSyncStatus } from './hooks/useSyncStatus.js';
 import TopBar from './components/TopBar.jsx';
 import DayTabs from './components/DayTabs.jsx';
 import LogScreen from './components/LogScreen.jsx';
-import CoachChat from './components/CoachChat.jsx';
 import ProgressScreen from './components/ProgressScreen.jsx';
 import EditScreen from './components/EditScreen.jsx';
 import AddExModal from './components/AddExModal.jsx';
@@ -144,16 +143,6 @@ export default function App() {
     }, 600);
   }
 
-  // Quiet background update — no sync indicator noise on every chat reply.
-  function saveCoachMemory(notes) {
-    setCoachMemory(notes);
-    storage.setCoachMemory(notes);
-    if (isDebugMode) return;
-    sb.from('coach_memory')
-      .upsert({ id: 'singleton', updated_at: new Date().toISOString(), notes }, { onConflict: 'id' })
-      .then(({ error }) => { if (error) console.warn('coach memory sync failed:', error.message); });
-  }
-
   function updateBodyweight(bodyweight) {
     saveProgramDebounced({ ...program, bodyweight });
   }
@@ -261,7 +250,14 @@ export default function App() {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       weekKey: weekKey(new Date()),
       sets: dc(setData[d.id] || {}),
-      exercises: d.exercises.map(e => ({ id: e.id, name: e.name })),
+      // logType/reverseProgress are stamped as logged so history/graphing can
+      // trust a session's own record instead of guessing once a later swap
+      // (see handleEditExSwap) moves this id under a different name.
+      exercises: d.exercises.map(e => ({
+        id: e.id, name: e.name,
+        logType: e.logType === 'duration' ? 'duration' : 'weight',
+        reverseProgress: !!e.reverseProgress,
+      })),
     };
     const newSessions = [entry, ...sessions].slice(0, 60);
     setSessions(newSessions);
@@ -458,134 +454,6 @@ export default function App() {
     showToast('Exercise removed');
   }
 
-  // Applies one or a batch of AI-suggested changes atomically: a single state
-  // update and a single Supabase sync for the whole batch, so a multi-action
-  // reorder/rewrite can't leave the program half-applied by a mid-batch race
-  // between React's deferred state updates and per-action Supabase syncs.
-  // Each action is applied inside its own try/catch so one malformed action
-  // (e.g. an unexpected shape from the AI) can't abort the rest of the batch
-  // or crash the app.
-  function applyChange(changeOrChanges) {
-    const changes = Array.isArray(changeOrChanges) ? changeOrChanges : [changeOrChanges];
-    if (!changes.length) return;
-
-    const removedDayIds = new Set();
-    const appliedActions = [];
-    let lastTargetDayId = null;
-
-    setProgram(prev => {
-      const newProg = dc(prev);
-
-      changes.forEach(({ action, dayId, data }) => {
-        try {
-          const resolveDay = () =>
-            newProg.days.find(d => d.id === dayId) ||
-            newProg.days.find(d => d.name.toLowerCase() === (dayId || '').toLowerCase()) ||
-            newProg.days.find(d => d.id === currentDayId);
-
-          if (action === 'add_day') {
-            // Exercises should normally come via add_exercise/set_day_exercises,
-            // but if the AI nests an exercises array here, give each entry a
-            // real unique id instead of letting it through id-less (id-less
-            // exercises collide on the same setData key and corrupt logging).
-            const { exercises, ...rest } = data || {};
-            const newDay = {
-              id: duid(),
-              color: DAY_COLORS[newProg.days.length % DAY_COLORS.length],
-              exercises: Array.isArray(exercises) ? exercises.map(ex => ({ id: uid(), ...ex })) : [],
-              ...rest,
-            };
-            newProg.days.push(newDay);
-            lastTargetDayId = newDay.id;
-            appliedActions.push(action);
-            return;
-          }
-
-          if (action === 'reorder_days') {
-            const order = data?.order || [];
-            const byId = new Map(newProg.days.map(d => [d.id, d]));
-            const reordered = order.map(id => byId.get(id)).filter(Boolean);
-            const remaining = newProg.days.filter(d => !order.includes(d.id));
-            newProg.days = [...reordered, ...remaining];
-            appliedActions.push(action);
-            return;
-          }
-
-          const day = resolveDay();
-          if (!day) {
-            console.warn(`applyChange: could not resolve day for action "${action}" (dayId="${dayId}")`);
-            return;
-          }
-
-          if (action === 'add_exercise') {
-            day.exercises.push({ id: uid(), ...data });
-          } else if (action === 'remove_exercise') {
-            day.exercises = day.exercises.filter(e => e.name !== data.name);
-          } else if (action === 'update_exercise') {
-            const ex = day.exercises.find(e => e.name === (data.oldName || data.name));
-            if (ex) {
-              if (data.oldName) resetExerciseSets(day.id, ex.id);
-              Object.assign(ex, data);
-              delete ex.oldName;
-            }
-          } else if (action === 'rename_day') {
-            if (data.name) day.name = data.name;
-            if (data.focus) day.focus = data.focus;
-          } else if (action === 'remove_day') {
-            newProg.days = newProg.days.filter(d => d.id !== day.id);
-            removedDayIds.add(day.id);
-          } else if (action === 'set_day_exercises') {
-            day.exercises = (data.exercises || []).map(ex => ({ id: uid(), ...ex }));
-          } else {
-            console.warn(`applyChange: unknown action "${action}"`);
-            return;
-          }
-
-          lastTargetDayId = day.id;
-          appliedActions.push(action);
-        } catch (e) {
-          console.warn(`applyChange: action "${action}" failed:`, e);
-        }
-      });
-
-      storage.setProgram(newProg);
-      return newProg;
-    });
-
-    // Navigate to whatever the batch last touched so the change is immediately visible.
-    const NAV_ACTIONS = ['add_exercise', 'remove_exercise', 'update_exercise', 'rename_day', 'set_day_exercises', 'add_day'];
-    if (lastTargetDayId && appliedActions.some(a => NAV_ACTIONS.includes(a)) && !removedDayIds.has(lastTargetDayId)) {
-      setCurrentDayId(lastTargetDayId);
-      setCurrentScreen('log');
-    } else if (removedDayIds.has(currentDayId)) {
-      setCurrentDayId(program.days.find(d => !removedDayIds.has(d.id))?.id || null);
-    }
-
-    const toastMap = {
-      add_exercise: 'Exercise added', remove_exercise: 'Exercise removed',
-      update_exercise: 'Exercise updated', rename_day: 'Day renamed',
-      add_day: 'Day added', remove_day: 'Day removed', set_day_exercises: 'Program updated',
-      reorder_days: 'Days reordered',
-    };
-    if (appliedActions.length === 1) {
-      if (toastMap[appliedActions[0]]) showToast(toastMap[appliedActions[0]]);
-    } else if (appliedActions.length > 1) {
-      showToast('Program updated');
-    }
-
-    if (!isDebugMode && appliedActions.length) {
-      setSyncStatus('syncing', 'saving…');
-      // Read from localStorage (written synchronously above) to get the mutated program.
-      const progToSync = storage.getProgram();
-      sb.from('program')
-        .upsert({ id: 'singleton', updated_at: new Date().toISOString(), data: progToSync }, { onConflict: 'id' })
-        .then(({ error }) => {
-          if (error) { console.warn('program sync failed:', error.message); setSyncStatus('err', 'sync failed'); }
-          else setSyncStatus('ok', '✓ saved');
-        });
-    }
-  }
-
   const currentDay = program.days.find(d => d.id === currentDayId);
   const editDay = editExModal.dayId ? program.days.find(d => d.id === editExModal.dayId) : null;
   const editExercise = editExModal.exId
@@ -602,7 +470,6 @@ export default function App() {
         debugMode={isDebugMode}
         onShowEdit={() => showScreen('edit')}
         onShowProgress={() => showScreen('progress')}
-        onShowChat={() => showScreen('chat')}
         onBack={() => showScreen('log')}
         onReportBug={() => setBugReportOpen(true)}
       />
@@ -610,7 +477,7 @@ export default function App() {
       <DayTabs
         days={program.days}
         currentDayId={currentDayId}
-        visible={currentScreen === 'log' || currentScreen === 'chat'}
+        visible={currentScreen === 'log'}
         onSwitch={switchDay}
       />
 
@@ -629,18 +496,6 @@ export default function App() {
           />
         </div>
       )}
-
-      <div className={`screen chat-screen${currentScreen === 'chat' ? ' active' : ''}`}>
-        <CoachChat
-          currentDay={currentDay}
-          allDays={program.days}
-          setData={setData}
-          onApplyChange={applyChange}
-          isActive={currentScreen === 'chat'}
-          memory={coachMemory}
-          onMemoryUpdate={saveCoachMemory}
-        />
-      </div>
 
       {currentScreen === 'progress' && (
         <div className="screen active">
