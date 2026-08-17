@@ -64,6 +64,47 @@ export function assistedEffectiveValue(rows, anchor) {
   }, 0);
 }
 
+// Exercise name -> logType/reverseProgress. Starts from the current program;
+// a name the current program no longer has (renamed away via a swap — same
+// underlying id, new name; see handleEditExSwap in App.jsx) falls back to
+// whatever the session itself recorded (saveSession stamps this going
+// forward), then to a heuristic for older sessions saved before that existed:
+// a duration set's reps is never incremented (see SetRow), so a name whose
+// logged rows are mostly reps === 0 was a duration hold. Majority rather than
+// "every row" tolerates a stray legacy reps:1 predating the duration UI.
+export function resolveExerciseTypes(program, sessions) {
+  const logTypes = {};
+  const reverse = {};
+  (program?.days || []).forEach(d => {
+    (d.exercises || []).forEach(ex => {
+      logTypes[ex.name] = ex.logType === 'duration' ? 'duration' : 'weight';
+      reverse[ex.name] = !!ex.reverseProgress;
+    });
+  });
+
+  const unresolvedRows = {}; // name -> logged rows across all its sessions
+  (sessions || []).forEach(sess => {
+    (sess.exercises || []).forEach(exRef => {
+      if (exRef.name in logTypes) return;
+      if (exRef.logType) {
+        logTypes[exRef.name] = exRef.logType === 'duration' ? 'duration' : 'weight';
+        reverse[exRef.name] = !!exRef.reverseProgress;
+        return;
+      }
+      const rows = (sess.sets?.[exRef.id] || []).filter(r => r.weight !== '' || r.reps > 0);
+      if (!rows.length) return;
+      (unresolvedRows[exRef.name] || (unresolvedRows[exRef.name] = [])).push(...rows);
+    });
+  });
+  Object.entries(unresolvedRows).forEach(([name, rows]) => {
+    if (name in logTypes) return; // already resolved via a recorded logType above
+    const zeroRepRows = rows.filter(r => !r.reps).length;
+    logTypes[name] = zeroRepRows > rows.length / 2 ? 'duration' : 'weight';
+  });
+
+  return { logTypes, reverseProgress: reverse };
+}
+
 export function backfillSetDataFromHistory(program, sessions, existingSetData) {
   const next = { ...existingSetData };
   (program?.days || []).forEach(day => {

@@ -9,8 +9,4 @@ export const storage = {
   setSets: s => localStorage.setItem(prefix + 'sets4', JSON.stringify(s)),
   getSessions: () => JSON.parse(localStorage.getItem(prefix + 'sess4') || '[]'),
   setSessions: s => localStorage.setItem(prefix + 'sess4', JSON.stringify(s)),
-  getCoachMemory: () => localStorage.getItem(prefix + 'memory') || '',
-  setCoachMemory: m => localStorage.setItem(prefix + 'memory', m || ''),
-  getReflection: () => JSON.parse(localStorage.getItem(prefix + 'reflection') || 'null'),
-  setReflection: r => localStorage.setItem(prefix + 'reflection', JSON.stringify(r)),
 };

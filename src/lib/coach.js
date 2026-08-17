@@ -1,10 +1,4 @@
-import { SWAP_SYSTEM_PROMPT, QUARTERLY_REFLECTION_SYSTEM_PROMPT } from './constants.js';
-
-function withMemory(basePrompt, memory) {
-  return memory
-    ? `${basePrompt}\n\nWhat you already know about her from past conversations:\n${memory}`
-    : basePrompt;
-}
+import { SWAP_SYSTEM_PROMPT } from './constants.js';
 
 export async function suggestExerciseSwap(exercise, day, allDays, excludeNames = []) {
   const siblings = (day?.exercises || [])
@@ -74,24 +68,4 @@ Exercise to replace: ${exercise.name} — ${exercise.sets}x${exercise.reps} ${ex
   }
   const parsed = JSON.parse(text.slice(start, end + 1));
   return Array.isArray(parsed) ? parsed : [parsed];
-}
-
-export async function getQuarterlyReflection(summary, memory) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': import.meta.env.VITE_ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1200,
-      system: withMemory(QUARTERLY_REFLECTION_SYSTEM_PROMPT, memory),
-      messages: [{ role: 'user', content: summary }],
-    }),
-  });
-  const data = await res.json();
-  return (data.content || []).map(b => b.text || '').join('').trim() || 'No response.';
 }
