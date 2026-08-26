@@ -64,6 +64,29 @@ export function assistedEffectiveValue(rows, anchor) {
   }, 0);
 }
 
+// Epley estimated 1RM for a single set. Used to normalize progress across
+// rep-scheme changes (ramping to a top single vs. straight sets, 3x5 vs.
+// 5x3, etc.) that make raw volume or top-weight look like regression even
+// when the lifter is actually stronger — e.g. a straight 130x5 has a HIGHER
+// e1RM (~152) than a ramp that only ever touched 135 for one single (135),
+// even though the ramp's peak weight plots higher on a top-weight chart.
+export function estimatedOneRepMax(weight, reps) {
+  return weight * (1 + reps / 30);
+}
+
+// A session's best working set by e1RM, not the sum of its sets — the
+// question this answers is "how strong is this lift right now," not "how
+// much total work got done" (that's volume, a separate metric). Taking the
+// single best set also means submaximal warmup sets naturally don't drag the
+// number down the way they would in a volume total.
+export function bestSessionE1RM(rows) {
+  return rows.reduce((max, r) => {
+    const w = parseFloat(r.weight);
+    if (isNaN(w) || !r.reps) return max;
+    return Math.max(max, estimatedOneRepMax(w, r.reps));
+  }, 0);
+}
+
 // Exercise name -> logType/reverseProgress. Starts from the current program;
 // a name the current program no longer has (renamed away via a swap — same
 // underlying id, new name; see handleEditExSwap in App.jsx) falls back to

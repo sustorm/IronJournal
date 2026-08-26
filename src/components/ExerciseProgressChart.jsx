@@ -1,12 +1,16 @@
 import { useState, useMemo } from 'react';
-import { sortSessionsByWeek, assistAnchor, assistedEffectiveValue } from '../lib/helpers.js';
+import { sortSessionsByWeek, assistAnchor, assistedEffectiveValue, bestSessionE1RM } from '../lib/helpers.js';
 
-// Computes total volume per session for the selected exercise, chronological order.
-// Weight exercises: sum(weight x reps) across sets. Duration exercises: sum(seconds)
-// across sets, since a "reps" multiplier doesn't apply to a time-based hold. Assisted
-// exercises use effective load (see assistedEffectiveValue) instead of raw volume, so
-// the resulting number is always "higher is stronger" like everything else.
-function computeData(sessions, exerciseName, logType, reverseProgress, anchor) {
+// Computes a per-session value for the selected exercise, chronological order.
+// Duration exercises: sum(seconds) across sets, since a "reps" multiplier
+// doesn't apply to a time-based hold. Assisted exercises use effective load
+// (see assistedEffectiveValue) instead of raw volume, so the resulting number
+// is always "higher is stronger" like everything else. Plain weight exercises
+// use either total volume (sum(weight x reps)) or estimated 1RM off the best
+// single set (see bestSessionE1RM) depending on `metric` — volume tracks total
+// work done, e1RM tracks how strong the lift is right now and stays
+// comparable across rep-scheme changes that make volume misleading.
+function computeData(sessions, exerciseName, logType, reverseProgress, metric, anchor) {
   return sortSessionsByWeek(sessions)
     .reduce((acc, sess) => {
       const exRef = (sess.exercises || []).find(e => e.name === exerciseName);
@@ -23,7 +27,9 @@ function computeData(sessions, exerciseName, logType, reverseProgress, anchor) {
         ? rows.reduce((s, r) => s + (parseFloat(r.weight) || 0), 0)
         : reverseProgress
           ? assistedEffectiveValue(rows, anchor)
-          : rows.reduce((s, r) => s + (parseFloat(r.weight) || 0) * r.reps, 0);
+          : metric === 'e1rm'
+            ? bestSessionE1RM(rows)
+            : rows.reduce((s, r) => s + (parseFloat(r.weight) || 0) * r.reps, 0);
       acc.push({ label: sess.date, value });
       return acc;
     }, [])
@@ -239,10 +245,19 @@ export default function ExerciseProgressChart({ sessions, exerciseLogTypes, exer
   }, [sessions]);
 
   const [selected, setSelected] = useState(() => exercises[0] || '');
+  // Defaults to e1RM rather than volume: a rep-scheme change (e.g. ramping to
+  // a top single vs. straight sets) makes volume/top-weight look like
+  // regression even when the lift is actually stronger — e1RM off the best
+  // set stays comparable across that change. Only meaningful for plain
+  // weight-loaded lifts, not duration holds or assisted (which already has
+  // its own normalized "effective load" metric).
+  const [metric, setMetric] = useState('e1rm');
 
   const isDuration = exerciseLogTypes?.[selected] === 'duration';
   const reverseProgress = !isDuration && !!exerciseReverseProgress?.[selected];
-  const unit = isDuration ? 'sec' : reverseProgress ? 'eff. lbs' : 'lbs';
+  const showMetricToggle = !isDuration && !reverseProgress;
+  const usingE1RM = showMetricToggle && metric === 'e1rm';
+  const unit = isDuration ? 'sec' : reverseProgress ? 'eff. lbs' : usingE1RM ? 'e1RM lbs' : 'lbs';
 
   const anchor = useMemo(
     () => (reverseProgress ? assistAnchor(sessions, selected, bodyweight) : null),
@@ -250,15 +265,17 @@ export default function ExerciseProgressChart({ sessions, exerciseLogTypes, exer
   );
 
   const data = useMemo(
-    () => computeData(sessions, selected, exerciseLogTypes?.[selected], reverseProgress, anchor),
-    [sessions, selected, exerciseLogTypes, reverseProgress, anchor]
+    () => computeData(sessions, selected, exerciseLogTypes?.[selected], reverseProgress, metric, anchor),
+    [sessions, selected, exerciseLogTypes, reverseProgress, metric, anchor]
   );
 
   if (!exercises.length) return null;
 
+  const titleMetric = isDuration ? 'total time' : usingE1RM ? 'est. 1RM' : reverseProgress ? 'effective load' : 'total volume';
+
   return (
     <div className="progress-section">
-      <div className="progress-section-title">Exercise Progress (total {isDuration ? 'time' : 'volume'} per session)</div>
+      <div className="progress-section-title">Exercise Progress ({titleMetric} per session)</div>
       <div style={{ padding: '14px 16px' }}>
         <div style={{ position: 'relative', marginBottom: '12px' }}>
           <select
@@ -294,6 +311,31 @@ export default function ExerciseProgressChart({ sessions, exerciseLogTypes, exer
             lineHeight: 1,
           }}>▾</span>
         </div>
+        {showMetricToggle && (
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+            {[['e1rm', 'Est. 1RM'], ['volume', 'Volume']].map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMetric(m)}
+                style={{
+                  flex: 1, minHeight: '34px', border: '1px solid var(--border)', borderRadius: '8px',
+                  fontFamily: "'DM Mono', monospace", fontSize: 'var(--fs-xs)', cursor: 'pointer',
+                  background: metric === m ? 'var(--accent)' : 'transparent',
+                  color: metric === m ? '#080810' : 'var(--muted)',
+                  borderColor: metric === m ? 'var(--accent)' : 'var(--border)',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {usingE1RM && (
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--muted)', marginBottom: '8px' }}>
+            Estimated 1-rep max from your best set each session — stays comparable across rep/set changes that make volume misleading.
+          </div>
+        )}
         <Chart data={data} unit={unit} reverseProgress={reverseProgress} bodyweight={bodyweight} onBodyweightUpdate={onBodyweightUpdate} />
       </div>
     </div>
