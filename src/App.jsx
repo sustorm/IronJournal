@@ -12,6 +12,7 @@ import ProgressScreen from './components/ProgressScreen.jsx';
 import EditScreen from './components/EditScreen.jsx';
 import AddExModal from './components/AddExModal.jsx';
 import EditExModal from './components/EditExModal.jsx';
+import ImportProgramModal from './components/ImportProgramModal.jsx';
 import BugReportModal from './components/BugReportModal.jsx';
 import Toast from './components/Toast.jsx';
 import LoadingOverlay from './components/LoadingOverlay.jsx';
@@ -29,6 +30,8 @@ export default function App() {
   const [currentScreen, setCurrentScreen] = useState('log');
   const [addExModal, setAddExModal] = useState({ open: false, targetDayId: null });
   const [editExModal, setEditExModal] = useState({ open: false, exId: null, dayId: null });
+  const [importOpen, setImportOpen] = useState(false);
+  const [importVersion, setImportVersion] = useState(0);
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const debounceRef = useRef(null);
   const toastRef = useRef(null);
@@ -416,6 +419,12 @@ export default function App() {
     showToast('Exercise removed');
   }
 
+  function handleImportApply(newProgram) {
+    saveProgram(newProgram);
+    setImportVersion(v => v + 1);
+    showToast('Program updated');
+  }
+
   const currentDay = program.days.find(d => d.id === currentDayId);
   const editDay = editExModal.dayId ? program.days.find(d => d.id === editExModal.dayId) : null;
   const editExercise = editExModal.exId
@@ -482,6 +491,8 @@ export default function App() {
             onAddEx={targetDayId => setAddExModal({ open: true, targetDayId })}
             onReorderEx={reorderExercises}
             addDayFormRef={addDayFormRef}
+            onOpenImport={() => setImportOpen(true)}
+            importVersion={importVersion}
           />
         </div>
       )}
@@ -501,6 +512,13 @@ export default function App() {
         onSave={handleEditExSave}
         onDelete={handleEditExDelete}
         onSwap={handleEditExSwap}
+      />
+
+      <ImportProgramModal
+        open={importOpen}
+        program={program}
+        onClose={() => setImportOpen(false)}
+        onApply={handleImportApply}
       />
 
       <BugReportModal

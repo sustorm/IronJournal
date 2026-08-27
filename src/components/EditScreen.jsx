@@ -201,15 +201,31 @@ export default function EditScreen({
   program,
   onEditDayField, onRemoveDay, onAddDay,
   onEditExField, onRemoveEx, onAddEx, onReorderEx,
-  addDayFormRef,
+  addDayFormRef, onOpenImport, importVersion,
 }) {
+  // These name/focus/sets/reps/note inputs are uncontrolled (defaultValue) so
+  // typing doesn't re-render on every keystroke — but that means a change
+  // from an external source (import replacing a day/exercise wholesale,
+  // rather than the user typing into this exact field) won't visually
+  // refresh them; React reuses the same DOM node since the key (day/exercise
+  // id) didn't change. Mixing importVersion into the keys forces a remount
+  // exactly when that happens, without affecting normal per-keystroke edits
+  // (see BodyweightEditor in ExerciseProgressChart.jsx for the same pattern).
   return (
     <div className="edit-wrap">
+      <button
+        className="edit-add-btn"
+        onClick={onOpenImport}
+        style={{ borderTop: 'none', borderBottom: '1px solid var(--border)' }}
+      >
+        📥 &nbsp;Import Program from JSON
+      </button>
+
       {/* Training days */}
       <div className="edit-section" id="days-edit-section">
         <div className="edit-section-title">Training Days</div>
         {program.days.map(d => (
-          <div key={d.id} className="edit-day-row">
+          <div key={`${d.id}-${importVersion}`} className="edit-day-row">
             <div className="color-dot" style={{ background: d.color }} />
             <input
               className="edit-input"
@@ -234,7 +250,7 @@ export default function EditScreen({
       {/* Per-day exercise lists */}
       {program.days.map(d => (
         <ExerciseDragList
-          key={d.id}
+          key={`${d.id}-${importVersion}`}
           day={d}
           onEditField={onEditExField}
           onRemoveEx={onRemoveEx}
