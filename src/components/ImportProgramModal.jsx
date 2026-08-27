@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { parseImportPayload, applyProgramImport } from '../lib/importProgram.js';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 
@@ -6,6 +6,7 @@ export default function ImportProgramModal({ open, program, onClose, onApply }) 
   useBodyScrollLock(open);
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState(null); // { days, bodyweight, errors }
+  const fileInputRef = useRef(null);
 
   function handleClose() {
     setText('');
@@ -21,6 +22,22 @@ export default function ImportProgramModal({ open, program, onClose, onApply }) 
     setParsed(parseImportPayload(text));
   }
 
+  // Jumps straight to the preview once a file is picked — the file's already
+  // a finished artifact by that point (from a Claude/ChatGPT conversation),
+  // so there's nothing to edit first the way there might be with a paste.
+  async function handleFileChange(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file later
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setText(content);
+      setParsed(parseImportPayload(content));
+    } catch (err) {
+      setParsed({ days: [], bodyweight: undefined, errors: [`Couldn't read that file: ${err.message}`] });
+    }
+  }
+
   function handleApply() {
     if (!parsed || !parsed.days.length) return;
     onApply(applyProgramImport(program, parsed));
@@ -34,21 +51,46 @@ export default function ImportProgramModal({ open, program, onClose, onApply }) 
       <div className="modal">
         <div className="modal-title">Import Program</div>
         <div style={{ color: 'var(--muted)', fontSize: 'var(--fs-xs)', marginTop: '-8px' }}>
-          Paste JSON describing one or more training days — from a Claude/ChatGPT
-          conversation about your exported data, or hand-written. Days are matched
-          by name: a match replaces that day's exercises, anything new gets added.
-          Days you don't mention are left untouched.
+          Pick a JSON file or paste JSON describing one or more training days —
+          from a Claude/ChatGPT conversation about your exported data, or
+          hand-written. Days are matched by name: a match replaces that day's
+          exercises, anything new gets added. Days you don't mention are left
+          untouched.
         </div>
 
         {!parsed && (
           <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json,text/plain"
+              style={{ display: 'none' }}
+              onChange={handleFileChange}
+            />
+            <div style={{ display: 'flex' }}>
+              <button
+                type="button"
+                className="modal-btn secondary"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                📁 Choose JSON File…
+              </button>
+            </div>
+            <div style={{ color: 'var(--muted)', fontSize: 'var(--fs-xs)', textAlign: 'center', margin: '-8px 0' }}>
+              — or paste below —
+            </div>
             <textarea
               className="modal-input"
               value={text}
               onChange={e => setText(e.target.value)}
               placeholder='{"days": [{"name": "Lower A", "exercises": [{"name": "Back Squat", "sets": 3, "reps": 5}]}]}'
               rows={10}
-              style={{ resize: 'vertical', fontFamily: "'DM Mono', monospace", fontSize: 'var(--fs-xs)' }}
+              // Font size intentionally left at .modal-input's default (16px,
+              // i.e. --fs-base) rather than smaller — iOS Safari auto-zooms
+              // the page on focusing any text input under 16px, and that zoom
+              // can get stuck at the page level once this textarea unmounts
+              // (switching to the preview) while still zoomed in.
+              style={{ resize: 'vertical', fontFamily: "'DM Mono', monospace" }}
             />
             <div className="modal-btns">
               <button className="modal-btn secondary" onClick={handleClose}>Cancel</button>

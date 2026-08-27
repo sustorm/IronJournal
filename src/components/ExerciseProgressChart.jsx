@@ -81,9 +81,15 @@ function BodyweightEditor({ bodyweight, onSave }) {
         onBlur={commit}
         onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }}
         style={{
-          width: '60px', background: 'var(--bg)', border: '1px solid var(--border)',
+          // 16px (--fs-base), not --fs-xs: this input auto-focuses on mount,
+          // and iOS Safari auto-zooms the page on focusing any text input
+          // under 16px — with autoFocus that fires on every tap of "edit",
+          // no typing required, and the zoom can get stuck at the page level
+          // once the input unmounts (blur -> commit -> re-render) while still
+          // zoomed in.
+          width: '68px', background: 'var(--bg)', border: '1px solid var(--border)',
           borderRadius: '6px', color: 'var(--text)', fontFamily: "'DM Mono', monospace",
-          fontSize: 'var(--fs-xs)', padding: '4px 6px', outline: 'none',
+          fontSize: 'var(--fs-base)', padding: '4px 6px', outline: 'none',
         }}
       />
       <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--muted)' }}>lbs</span>
