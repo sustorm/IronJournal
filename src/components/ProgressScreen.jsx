@@ -81,21 +81,23 @@ function ProgressScreen({ sessions, program, onDeleteSession, onBodyweightUpdate
         {sessions.length === 0 ? (
           <div className="hist-empty">No sessions saved yet.</div>
         ) : (
-          sessions.map((s, i) => (
-            <div
-              key={s.id || i}
-              className="hist-row"
-              onTouchStart={e => { e.preventDefault(); startLongPress(s); }}
-              onTouchEnd={() => endLongPress(s)}
-              onTouchMove={cancelLongPressForMove}
-              onClick={() => setDetailSession(s)}
-              onContextMenu={e => { e.preventDefault(); setConfirmDelete(s); }}
-              style={{ cursor: 'pointer' }}
-            >
-              <span style={{ color: s.color }}>{s.day}</span>
-              <span style={{ color: 'var(--muted)' }}>{s.date} · {s.time}</span>
-            </div>
-          ))
+          <div className="hist-list">
+            {sessions.map((s, i) => (
+              <div
+                key={s.id || i}
+                className="hist-row"
+                onTouchStart={e => { e.preventDefault(); startLongPress(s); }}
+                onTouchEnd={() => endLongPress(s)}
+                onTouchMove={cancelLongPressForMove}
+                onClick={() => setDetailSession(s)}
+                onContextMenu={e => { e.preventDefault(); setConfirmDelete(s); }}
+                style={{ cursor: 'pointer' }}
+              >
+                <span style={{ color: s.color }}>{s.day}</span>
+                <span style={{ color: 'var(--muted)' }}>{s.date} · {s.time}</span>
+              </div>
+            ))}
+          </div>
         )}
       </div>
       {confirmDelete && (

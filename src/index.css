@@ -201,6 +201,15 @@ body {
 .hist-row { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--faint); font-size: var(--fs-sm); min-height: var(--touch); -webkit-user-select: none; user-select: none; }
 .hist-row:last-child { border-bottom: none; }
 .hist-empty { padding: 16px; color: var(--muted); font-size: var(--fs-sm); }
+/* Caps the session list at ~8 rows before it scrolls internally instead of
+   pushing the rest of the Progress screen further down the page.
+   overscroll-behavior stops a scroll that hits the top/bottom of this list
+   from "chaining" into a page-level scroll (iOS in particular loves to do
+   this), and touch-action keeps vertical panning working inside it despite
+   the long-press-to-delete/tap-to-open handlers on each row. */
+.hist-list { max-height: calc(var(--touch) * 8); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.hist-list::-webkit-scrollbar { width: 3px; }
+.hist-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
 /* ── Edit screen ── */
 .edit-wrap { padding: 16px 20px; display: flex; flex-direction: column; gap: 20px; }
