@@ -13,7 +13,13 @@ export default function AddExModal({ open, onClose, onConfirm }) {
   const [reverseProgress, setReverseProgress] = useState(false);
 
   useEffect(() => {
-    if (open) setTimeout(() => nameRef.current?.focus(), 150);
+    if (!open) return;
+    // Cleared on close for the same reason as BugReportModal's identical
+    // effect — see that file for the full explanation of the iOS lockup this
+    // prevents (quick open-then-close leaving a stale .focus() call to fire
+    // on a now-hidden input while the scroll lock is also unwinding).
+    const timer = setTimeout(() => nameRef.current?.focus(), 150);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const REPS_DEFAULT = { weight: '8', duration: '30' };

@@ -8,7 +8,16 @@ export default function BugReportModal({ open, onClose, showToast }) {
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    if (open) setTimeout(() => descRef.current?.focus(), 150);
+    if (!open) return;
+    // Cleared on close so a quick open-then-close (e.g. tapping the overlay
+    // to dismiss) can't leave this firing later: the overlay goes to
+    // display:none immediately, and calling .focus() on a textarea inside a
+    // hidden ancestor — right as useBodyScrollLock's cleanup is simultaneously
+    // restoring the page's scroll position — can lock up iOS Safari's
+    // viewport/keyboard handling (the same class of bug as the font-size
+    // stuck-zoom issue fixed earlier).
+    const timer = setTimeout(() => descRef.current?.focus(), 150);
+    return () => clearTimeout(timer);
   }, [open]);
 
   async function handleSubmit() {
