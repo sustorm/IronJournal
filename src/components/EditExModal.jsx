@@ -38,6 +38,18 @@ export default function EditExModal({ open, exercise, day, allDays, onClose, onS
       setSuggestions(null);
       setExpandedIdx(null);
       setTriedNames([]);
+    } else if (!open) {
+      // Tapping the overlay to close mid-swap-flow (loading/list/error) only
+      // flips `open`; this component stays mounted, and the parent also
+      // clears exId/dayId on close, so `exercise` goes null on the very next
+      // render. Reset back to 'edit' so a later reopen — or a suggestions
+      // fetch that was still in flight and resolves after this close —
+      // doesn't leave `view` sitting on 'list'/'error' with nothing valid to
+      // show. (This alone can't stop the render-time crash below — effects
+      // run after render commits — see the `exercise &&` guard for that.)
+      setView('edit');
+      setSuggestions(null);
+      setExpandedIdx(null);
     }
   }, [open, exercise]);
 
@@ -144,7 +156,15 @@ export default function EditExModal({ open, exercise, day, allDays, onClose, onS
           </>
         )}
 
-        {view === 'list' && suggestions && (
+        {/* `exercise` is required here (not just `view`/`suggestions`): closing
+            the modal mid-flow clears exId/dayId in the parent, so `exercise`
+            can go null on the render right after close — or on a suggestions
+            fetch that resolves after close — while `view` is still 'list'.
+            Dereferencing exercise.name/.sets/.reps below would crash the
+            render; this guard is what actually prevents that (the effect
+            above resets `view` too, but only after this render has already
+            committed). */}
+        {view === 'list' && suggestions && exercise && (
           <>
             <div className="modal-title">Swap Exercise?</div>
             <div className="modal-sub">
