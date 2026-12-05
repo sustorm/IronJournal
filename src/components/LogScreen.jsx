@@ -3,10 +3,10 @@ import ExerciseCard from './ExerciseCard.jsx';
 import { getExSets } from '../lib/helpers.js';
 
 function LogScreen({
-  day, setData,
+  day, setData, aims, aimAccepted,
   onWeightChange, onRepsAdj, onAddSet, onDeleteSet,
   onOpenAddEx, onOpenEditEx,
-  onSaveSession,
+  onSaveSession, onAcceptAim, onUndoAim,
 }) {
   if (!day) {
     return (
@@ -41,6 +41,10 @@ function LogScreen({
             exercise={ex}
             dayColor={day.color}
             sets={getExSets(setData, day.id, ex.id, ex)}
+            aim={aims?.[ex.id] || null}
+            aimAccepted={!!aimAccepted?.[day.id]?.[ex.id]}
+            onAcceptAim={onAcceptAim}
+            onUndoAim={onUndoAim}
             onWeightChange={onWeightChange}
             onRepsAdj={onRepsAdj}
             onAddSet={onAddSet}
