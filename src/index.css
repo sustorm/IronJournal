@@ -280,3 +280,35 @@ body {
 /* ── Toast ── */
 .toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); background: #142214; border: 1px solid var(--accent); color: var(--accent); padding: 12px 24px; border-radius: 24px; font-size: var(--fs-sm); opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 999; white-space: nowrap; }
 .toast.show { opacity: 1; }
+
+/* ── Aim for next session (progression hint) ── */
+/* Both states share one grid cell so swapping them never moves the table. */
+.aim-wrap { display: grid; margin: 0 16px 12px; }
+.aim-tile, .aim-done { grid-area: 1 / 1; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; box-sizing: border-box; border-radius: 10px; font-family: 'DM Mono', monospace; text-align: left; transition: opacity .22s ease, transform .26s cubic-bezier(.2, .8, .2, 1); }
+.aim-tile { width: 100%; border: 1px dashed rgba(77, 255, 170, .35); background: rgba(77, 255, 170, .05); color: inherit; cursor: pointer; }
+.aim-tile:active { background: rgba(77, 255, 170, .1); }
+.aim-text { flex: 1; min-width: 0; }
+.aim-head { display: block; font-size: var(--fs-sm); color: var(--accent); line-height: 1.35; }
+.aim-why { display: block; font-size: var(--fs-xs); color: var(--muted); line-height: 1.35; margin-top: 2px; }
+.aim-cta { font-size: var(--fs-xs); color: var(--accent); opacity: .8; white-space: nowrap; }
+.aim-wrap.reset .aim-tile { border-color: rgba(255, 196, 107, .4); background: rgba(255, 196, 107, .06); }
+.aim-wrap.reset .aim-tile .aim-head, .aim-wrap.reset .aim-cta { color: #ffc46b; }
+.aim-done { border: 1px solid transparent; opacity: 0; transform: translateY(6px); pointer-events: none; transition-delay: .08s; }
+.aim-done .aim-head { color: var(--text); }
+.aim-wrap.accepted .aim-tile { opacity: 0; transform: translateY(-6px) scale(.98); pointer-events: none; transition-delay: 0s; }
+.aim-wrap.accepted .aim-done { opacity: 1; transform: none; pointer-events: auto; }
+.aim-undo { min-height: 44px; padding: 0 4px; border: none; background: transparent; color: var(--muted); font-family: 'DM Mono', monospace; font-size: var(--fs-xs); text-decoration: underline; cursor: pointer; }
+.sval.ghost { color: #5e5e88; }
+@keyframes aimFillA { from { color: var(--accent); opacity: .35; } to { color: var(--text); opacity: 1; } }
+@keyframes aimFillB { from { color: var(--accent); opacity: .35; } to { color: var(--text); opacity: 1; } }
+@keyframes aimFadeA { from { opacity: 0; } to { opacity: 1; } }
+@keyframes aimFadeB { from { opacity: 0; } to { opacity: 1; } }
+.set-row.aim-flash-0 .set-weight { animation: aimFillA .5s ease both; animation-delay: var(--d); }
+.set-row.aim-flash-1 .set-weight { animation: aimFillB .5s ease both; animation-delay: var(--d); }
+.set-row.aim-flash-0 .sval { animation: aimFadeA .4s ease both; animation-delay: var(--d); }
+.set-row.aim-flash-1 .sval { animation: aimFadeB .4s ease both; animation-delay: var(--d); }
+@media (prefers-reduced-motion: reduce) {
+  .aim-tile, .aim-done { transition: none; }
+  .set-row.aim-flash-0 .set-weight, .set-row.aim-flash-0 .sval,
+  .set-row.aim-flash-1 .set-weight, .set-row.aim-flash-1 .sval { animation: none; }
+}

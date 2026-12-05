@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DEFAULT_PROGRAM, DAY_COLORS } from './lib/constants.js';
 import { dc, uid, duid, weekKey, getExSets, backfillSetDataFromHistory } from './lib/helpers.js';
 import { storage } from './lib/storage.js';
+import { computeAim } from './lib/progression.js';
 import { sb } from './lib/supabase.js';
 import { isDebugMode, DEBUG_SESSIONS } from './lib/debug.js';
 import { useSyncStatus } from './hooks/useSyncStatus.js';
@@ -24,6 +25,7 @@ export default function App() {
   );
   const [setData, setSetData] = useState(() => storage.getSets());
   const [sessions, setSessions] = useState(() => storage.getSessions());
+  const [aimAccepted, setAimAccepted] = useState(() => storage.getAims());
   const [currentDayId, setCurrentDayId] = useState(
     () => (storage.getProgram() || dc(DEFAULT_PROGRAM)).days[0]?.id || null
   );
@@ -204,6 +206,43 @@ export default function App() {
     });
   }
 
+  // ── Aim for next session ──
+  // Accepting fills every set's weight with the aimed weight; undo puts back
+  // last session's working weight (what the pre-fill would have shown).
+  function setAllWeights(exId, weight) {
+    setSetData(prev => {
+      const d = program.days.find(x => x.id === currentDayId);
+      if (!d) return prev;
+      const ex = d.exercises.find(e => e.id === exId);
+      if (!ex) return prev;
+      const daySets = prev[d.id] || {};
+      const next = getExSets(prev, d.id, exId, ex).map(r => ({ ...r, weight: String(weight) }));
+      const newData = { ...prev, [d.id]: { ...daySets, [exId]: next } };
+      storage.setSets(newData);
+      return newData;
+    });
+  }
+
+  function markAim(exId, on) {
+    setAimAccepted(prev => {
+      const day = { ...(prev[currentDayId] || {}) };
+      if (on) day[exId] = true; else delete day[exId];
+      const next = { ...prev, [currentDayId]: day };
+      storage.setAims(next);
+      return next;
+    });
+  }
+
+  function acceptAim(exId, aim) {
+    setAllWeights(exId, aim.weight);
+    markAim(exId, true);
+  }
+
+  function undoAim(exId, aim) {
+    setAllWeights(exId, aim.lastWeight);
+    markAim(exId, false);
+  }
+
   // ── Session save ──
   async function saveSession() {
     const d = program.days.find(x => x.id === currentDayId);
@@ -240,6 +279,9 @@ export default function App() {
     const resetData = { ...setData, [d.id]: resetDay };
     setSetData(resetData);
     storage.setSets(resetData);
+    const resetAims = { ...aimAccepted, [d.id]: {} };
+    setAimAccepted(resetAims);
+    storage.setAims(resetAims);
 
     showToast(`${d.name} saved!`);
     if (isDebugMode) return;
@@ -426,6 +468,14 @@ export default function App() {
   }
 
   const currentDay = program.days.find(d => d.id === currentDayId);
+  const aims = useMemo(() => {
+    const out = {};
+    (currentDay?.exercises || []).forEach(ex => {
+      const a = computeAim(ex, sessions);
+      if (a) out[ex.id] = a;
+    });
+    return out;
+  }, [currentDay, sessions]);
   const editDay = editExModal.dayId ? program.days.find(d => d.id === editExModal.dayId) : null;
   const editExercise = editExModal.exId
     ? editDay?.exercises.find(e => e.id === editExModal.exId)
@@ -457,6 +507,10 @@ export default function App() {
           <LogScreen
             day={currentDay}
             setData={setData}
+            aims={aims}
+            aimAccepted={aimAccepted}
+            onAcceptAim={acceptAim}
+            onUndoAim={undoAim}
             onWeightChange={updateWeight}
             onRepsAdj={adjustReps}
             onAddSet={addSet}
