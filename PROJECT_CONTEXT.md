@@ -233,9 +233,11 @@ personalized advice.
 
 4. **Move the Anthropic API call** for the coach chat into a clean function
    (e.g. `lib/coach.js`), keeping the same system prompt content described
-   above. Decide whether to keep calling `api.anthropic.com` directly from
-   the client (fine for personal use) or proxy through a serverless
-   function later if this is ever shared with others.
+   above. **Update (Dec 2026):** the Claude call now runs server-side in
+   `api/swap.js` (a Vercel function) using the server-only env var
+   `ANTHROPIC_API_KEY`. Never call `api.anthropic.com` from the browser and
+   never put a secret in a `VITE_` variable: Vite bakes those into the public
+   bundle, which is how the previous key leaked.
 
 5. **Set up `.gitignore`** to exclude `node_modules`, `.env`, `dist`.
 
